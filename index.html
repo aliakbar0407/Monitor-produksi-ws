@@ -1678,7 +1678,7 @@ async function addProduksi(record) {
   state.produksi = [row, ...state.produksi];
   render();
   rememberCustomer(row.nama, row.ukuran);
-  const { error } = await sb.from('produksi').insert(produksiToDb(row));
+  const { error } = await sb.from('produksi').insert(row.sumber === 'subcont' ? Object.assign(produksiToDb(row), { status: 'menunggu' }) : produksiToDb(row));
   if (error) console.error('addProduksi', error);
 }
 async function addKeluar(record) {
@@ -5565,13 +5565,16 @@ async function load(){
  if(!ok()){btn.hidden=true;return}
  var q=await sb.from('pallet_keluar').select('*').or('status.eq.menunggu,reject_status.in.(di_ws,dikirim)').order('tanggal');
  if(q.error){console.error(q.error);return}
- rows=q.data||[];var n=rows.filter(pending).length;
+ rows=q.data||[];
+ if(APP==='WH'){var p=await sb.from('produksi').select('*').eq('sumber','subcont').eq('status','menunggu').order('tanggal');if(p.error)console.error(p.error);rows=rows.concat((p.data||[]).map(function(x){x.sub=true;return x}))}
+ var n=rows.filter(pending).length;
  btn.hidden=false;btn.className=n?'ada':'';
  btn.textContent=(APP==='WH'?'Konfirmasi Masuk':'Reject dari WH')+(n?' ('+n+')':'');
 }
 function item(r){
  var head='<b>'+h(r.nama)+'</b> '+h(r.ukuran)+'<br>'+h(r.tanggal)+' · '+h(r.nopol)+' · ';
  var id=' data-id="'+h(r.id)+'"';
+ if(r.sub) head='<b>'+h(r.nama)+'</b> '+h(r.ukuran)+'<br>'+h(r.tanggal)+' · Subkon '+h(r.subcont_nama)+' · ';
  if(APP==='WS') return '<div class="it">'+head+'Reject '+r.qty_reject+' pcs '+(r.reject_status==='di_ws'?'(perlu repair)<br><button'+id+' data-a="kirim">Sudah direpair, kirim ke WH</button>':'(menunggu konfirmasi WH)')+'</div>';
  if(r.status==='menunggu') return '<div class="it">'+head+'Dikirim '+r.qty+' pcs<br>Diterima<input type="number" min="0" class="t" value="'+r.qty+'">Reject<input type="number" min="0" class="j" value="0"><button'+id+' data-a="konfirmasi">Konfirmasi</button></div>';
  if(r.reject_status==='dikirim') return '<div class="it">'+head+'Hasil repair '+r.qty_reject+' pcs<br>Diterima (sisanya reject lagi)<input type="number" min="0" class="t" value="'+r.qty_reject+'"><button'+id+' data-a="repair">Konfirmasi</button></div>';
@@ -5579,12 +5582,10 @@ function item(r){
 }
 function draw(){
  var s='<div><button data-a="tutup">Tutup</button><h3 style="margin:10px 0">'+btn.textContent+'</h3>'+(rows.map(function(r){return APP==='WS'&&!r.reject_status?'':item(r)}).join('')||'<p>Tidak ada data.</p>');
- if(APP==='WH') s+='<h3 style="margin:14px 0 4px">Input Kedatangan Subkon</h3><input type="date" id="s-tgl" value="'+new Date().toLocaleDateString('en-CA')+'"><input id="s-sub" placeholder="Nama subkon"><input id="s-nm" list="s-list" placeholder="Customer"><datalist id="s-list"></datalist><input id="s-uk" placeholder="Ukuran"><input type="number" min="0" id="s-q" placeholder="Qty diterima"><input type="number" min="0" id="s-r" placeholder="Qty reject"><button data-a="subkon">Simpan Subkon</button>';
  box.innerHTML=s+'</div>';
- if(APP==='WH') sb.from('master_pallet').select('*').then(function(q){var l=box&&box.querySelector('#s-list');if(!l)return;l.innerHTML=(q.data||[]).map(function(m){return '<option value="'+h(m.nama)+'">'}).join('');box.querySelector('#s-nm').onchange=function(e){var m=(q.data||[]).find(function(x){return x.nama===e.target.value});if(m)box.querySelector('#s-uk').value=m.ukuran||''}});
 }
-async function save(id,patch,guard){
- var q=sb.from('pallet_keluar').update(patch).eq('id',id);
+async function save(id,patch,guard,tbl){
+ var q=sb.from(tbl||'pallet_keluar').update(patch).eq('id',id);
  Object.keys(guard).forEach(function(k){q=q.eq(k,guard[k])});
  var res=await q.select();
  if(res.error||!res.data.length) alert('Gagal disimpan: '+(res.error?res.error.message:'data sudah diproses atau akses ditolak'));
@@ -5596,25 +5597,46 @@ async function act(b){
  if(a==='konfirmasi'){var t=val('.t'),j=val('.j');
   if(t<0||j<0||t+j>r.qty) return alert('Diterima + reject tidak boleh melebihi qty kirim');
   if(t+j<r.qty&&!confirm('Ada selisih '+(r.qty-t-j)+' pcs. Lanjutkan?')) return;
-  b.disabled=true;await save(r.id,{status:'diterima',qty_terima:t,qty_reject:j,reject_status:j?'di_ws':null,konfirmasi_oleh:who(),konfirmasi_at:new Date().toISOString()},{status:'menunggu'});
+  b.disabled=true;var u={status:'diterima',qty_terima:t,qty_reject:j,konfirmasi_oleh:who(),konfirmasi_at:new Date().toISOString()};
+  if(!r.sub) u.reject_status=j?'di_ws':null;
+  await save(r.id,u,{status:'menunggu'},r.sub?'produksi':'pallet_keluar');
  }else if(a==='kirim'){b.disabled=true;await save(r.id,{reject_status:'dikirim'},{reject_status:'di_ws'});
  }else if(a==='repair'){var n=val('.t');if(n<0||n>r.qty_reject) return alert('Qty tidak sesuai');
   var sisa=r.qty_reject-n;b.disabled=true;await save(r.id,{qty_terima:(r.qty_terima||0)+n,qty_reject:sisa,reject_status:sisa?'di_ws':'selesai',konfirmasi_oleh:who(),konfirmasi_at:new Date().toISOString()},{reject_status:'dikirim'});
- }else if(a==='subkon'){
-  var g=function(i){return box.querySelector(i).value.trim()};
-  var row={tanggal:g('#s-tgl'),subcont_nama:g('#s-sub'),nama:g('#s-nm'),ukuran:g('#s-uk'),qty:Number(g('#s-q'))};
-  if(!row.tanggal||!row.subcont_nama||!row.nama||!(row.qty>0)) return alert('Lengkapi tanggal, subkon, customer, dan qty');
-  b.disabled=true;
-  var d=await sb.from('produksi').select('qty,created_by,subcont_nama,ukuran').eq('sumber','subcont').eq('tanggal',row.tanggal).eq('nama',row.nama);
-  var same=(d.data||[]).filter(function(x){return (x.subcont_nama||'').toLowerCase()===row.subcont_nama.toLowerCase()&&(x.ukuran||'')===row.ukuran});
-  if(d.error||(same.length&&!confirm('Kemungkinan data ganda: '+same.map(function(x){return x.qty+' pcs oleh '+x.created_by}).join(', ')+'. Tetap simpan?'))){b.disabled=false;if(d.error)alert(d.error.message);return}
-  var res=await sb.from('produksi').insert(Object.assign(row,{id:typeof uid==='function'?uid():crypto.randomUUID(),sumber:'subcont',qty_reject:Number(g('#s-r'))||0,logged_at:new Date().toISOString(),created_by:who(),updated_by:who()}));
-  if(res.error){b.disabled=false;return alert('Gagal: '+res.error.message)}
-  alert('Kedatangan subkon tersimpan');
  }
  await load();if(box)draw();
 }
 btn.onclick=async function(){await load();box=document.createElement('div');box.id='kf';box.onclick=function(e){var b=e.target.closest('button');if(b)act(b)};document.body.appendChild(box);draw()};
+
+if(APP==='WH'){
+ var card=document.createElement('div');card.className='card';card.id='kf-in';
+ card.innerHTML='<div class="card-title">Input Kedatangan Subkon / Rakit WH</div><select id="s-src"><option value="subcont">Kedatangan Subkon</option><option value="wh">Perakitan Palet di WH</option></select><input type="date" id="s-tgl"><input id="s-sub" placeholder="Nama subkon"><input id="s-nm" list="s-list" placeholder="Customer"><datalist id="s-list"></datalist><input id="s-uk" placeholder="Ukuran"><input type="number" min="0" id="s-q" placeholder="Qty jadi / diterima"><input type="number" min="0" id="s-r" placeholder="Qty reject"><button type="button">Simpan</button>';
+ var st=document.createElement('style');st.textContent='#kf-in input,#kf-in select{width:100%;padding:10px;margin-top:8px;border:1px solid #CBD5EA;border-radius:8px;font:inherit;position:relative}#kf-in button{margin-top:10px;padding:11px;border:0;border-radius:8px;background:#1F4FD8;color:#fff;font-weight:700;position:relative}#kf-in .card-title{position:relative}';document.head.appendChild(st);
+ var f=function(i){return card.querySelector(i)},g=function(i){return f(i).value.trim()},master=null;
+ f('#s-tgl').value=new Date().toLocaleDateString('en-CA');
+ f('#s-src').onchange=function(){f('#s-sub').style.display=g('#s-src')==='wh'?'none':''};
+ f('#s-nm').onchange=function(){var m=(master||[]).find(function(x){return x.nama===g('#s-nm')});if(m)f('#s-uk').value=m.ukuran||''};
+ var mount=function(){
+  if(!ok()||state.tab!=='masuk') return card.remove();
+  var body=document.querySelector('.tab-body');if(!body||card.parentNode===body)return;
+  body.insertBefore(card,body.children[1]||null);
+  if(!master){master=[];sb.from('master_pallet').select('*').then(function(q){master=q.data||[];f('#s-list').innerHTML=master.map(function(m){return '<option value="'+h(m.nama)+'">'}).join('')})}
+ };
+ new MutationObserver(mount).observe(document.getElementById('root'),{childList:true,subtree:true});
+ f('button').onclick=async function(){
+  var b=this,src=g('#s-src');
+  var row={tanggal:g('#s-tgl'),sumber:src,subcont_nama:src==='wh'?'':g('#s-sub'),nama:g('#s-nm'),ukuran:g('#s-uk'),qty:Number(g('#s-q'))};
+  if(!row.tanggal||!row.nama||!(row.qty>0)||(src==='subcont'&&!row.subcont_nama)) return alert('Lengkapi tanggal, '+(src==='wh'?'':'subkon, ')+'customer, dan qty');
+  b.disabled=true;
+  var d=await sb.from('produksi').select('qty,created_by,subcont_nama,ukuran').eq('sumber',src).eq('tanggal',row.tanggal).eq('nama',row.nama);
+  var same=(d.data||[]).filter(function(x){return (x.subcont_nama||'').toLowerCase()===row.subcont_nama.toLowerCase()&&(x.ukuran||'')===row.ukuran});
+  if(d.error||(same.length&&!confirm('Kemungkinan data ganda: '+same.map(function(x){return x.qty+' pcs oleh '+x.created_by}).join(', ')+'. Tetap simpan?'))){b.disabled=false;if(d.error)alert(d.error.message);return}
+  var res=await sb.from('produksi').insert(Object.assign(row,{id:typeof uid==='function'?uid():crypto.randomUUID(),status:'diterima',qty_reject:Number(g('#s-r'))||0,logged_at:new Date().toISOString(),created_by:who(),updated_by:who()}));
+  b.disabled=false;
+  if(res.error) return alert('Gagal: '+res.error.message);
+  f('#s-q').value=f('#s-r').value='';alert('Tersimpan');
+ };
+}
 setInterval(load,20000);setTimeout(load,3000);
 })();
 </script>
