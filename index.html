@@ -873,6 +873,10 @@ html.t-night body::before{background:linear-gradient(rgba(214,224,246,.8),rgba(2
 #report-overlay-poin .review-wrap>*,#report-overlay-poin .card,#report-overlay-poin .report-card{width:100%!important;max-width:none!important;margin-left:0!important;margin-right:0!important;box-sizing:border-box}
 #report-overlay-poin .report-table{width:100%}
 }
+.report-table-wrap{width:100%!important}
+.report-card table.report-table{width:100%!important}
+.kf-unduh{display:flex;flex-direction:column;gap:8px;margin:0 0 14px;grid-column:1/-1;width:100%}
+.kf-unduh>button{width:100%;margin:0!important}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -5728,6 +5732,20 @@ new MutationObserver(function(){
  var el=document.getElementById('po-view');if(el&&card.parentNode!==el){el.appendChild(card);if(!daftar.length)hitung();else tabel()}
 }).observe(document.body,{childList:true,subtree:true});
 setInterval(hitung,20000);setTimeout(hitung,3000);
+})();
+</script>
+<script>
+(function(){
+function pindah(){
+ var body=document.querySelector('.tab-body');if(!body)return;
+ var tombol=Array.from(body.querySelectorAll('button')).filter(function(b){return /unduh/i.test(b.textContent)&&/jpg|resume/i.test(b.textContent)&&!b.closest('.kf-unduh')});
+ if(!tombol.length)return;
+ var w=body.querySelector('.kf-unduh');
+ if(!w){w=document.createElement('div');w.className='kf-unduh';var g=body.querySelectorAll('.stat-grid');if(g.length)g[g.length-1].after(w);else body.prepend(w)}
+ tombol.forEach(function(b){if(b.id){var lama=w.querySelector('#'+b.id);if(lama)lama.remove()}w.appendChild(b)});
+}
+new MutationObserver(pindah).observe(document.getElementById('root')||document.body,{childList:true,subtree:true});
+pindah();
 })();
 </script>
 </body>
