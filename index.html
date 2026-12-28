@@ -868,6 +868,11 @@ html.t-night body::before{background:linear-gradient(rgba(214,224,246,.8),rgba(2
 #tab-content{touch-action:pan-y pinch-zoom}
 .slide-next{animation:slideNext .16s ease-out}
 .slide-prev{animation:slidePrev .16s ease-out}
+@media(min-width:960px){
+#report-overlay-poin .review-wrap{flex-direction:column;align-items:stretch;padding:12px 16px 32px}
+#report-overlay-poin .review-wrap>*,#report-overlay-poin .card,#report-overlay-poin .report-card{width:100%!important;max-width:none!important;margin-left:0!important;margin-right:0!important;box-sizing:border-box}
+#report-overlay-poin .report-table{width:100%}
+}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -3708,11 +3713,11 @@ function renderPoinReportBody() {
     '</div>' +
     (d.nearestKirim ? '<div class="report-note">Jadwal kirim terdekat: ' + fmtDate(d.nearestKirim) + '</div>' : '') +
     '<div class="report-table-wrap">' +
-    '<table class="report-table"><thead><tr><th>Tanggal</th><th>Nama Customer</th><th>Ukuran</th><th class="num">Qty</th><th>No PO</th><th>No. Reff</th><th>Kirim</th></tr></thead><tbody>' +
+    '<table class="report-table"><thead><tr><th>Tanggal</th><th>Nama Customer</th><th>Ukuran</th><th class="num">Qty</th><th>No PO</th><th>No. Reff</th><th>Kirim</th><th>Status</th></tr></thead><tbody>' +
       (sortedRows.length ? sortedRows.map((r) => (
         '<tr><td>' + fmtDate(r.tanggal) + '</td><td>' + esc(r.nama) + '</td><td>' + esc(r.ukuran || '-') + '</td>' +
-        '<td class="num qty">' + fmtNum(r.qty) + '</td><td>' + esc(r.noPo || '-') + '</td><td>' + esc(r.noReff || '-') + '</td><td>' + (r.tglKirim ? fmtDate(r.tglKirim) : '-') + '</td></tr>'
-      )).join('') : '<tr><td colspan="7" style="text-align:center;color:#9AA3BE;padding:16px;">Tidak ada PO masuk pada periode ini.</td></tr>') +
+        '<td class="num qty">' + fmtNum(r.qty) + '</td><td>' + esc(r.noPo || '-') + '</td><td>' + esc(r.noReff || '-') + '</td><td>' + (r.tglKirim ? fmtDate(r.tglKirim) : '-') + '</td><td data-po-st="' + esc(r.id) + '"></td></tr>'
+      )).join('') : '<tr><td colspan="8" style="text-align:center;color:#9AA3BE;padding:16px;">Tidak ada PO masuk pada periode ini.</td></tr>') +
     '</tbody></table></div>' +
     reportCardClose(today)
   );
@@ -5672,43 +5677,57 @@ setInterval(load,20000);setTimeout(load,3000);
 </script>
 <script>
 (function(){
-var st={};
+var APP='WS',daftar=[],sibuk=false;window.poStatus={};
 var n=function(x){return String(x==null?'':x).trim().toLowerCase()};
+var h=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return '&#'+c.charCodeAt(0)+';'})};
+var W={'Belum produksi':'#D93A3C','Belum kirim':'#B5651D','Selesai':'#2F8F5B'};
+var badge=function(s){return s?'<span style="display:inline-block;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;color:#fff;white-space:nowrap;background:'+W[s.status]+'">'+h(s.teks)+'</span>':'-'};
+async function semua(t,c){var out=[];for(var i=0;;i+=1000){var q=await sb.from(t).select(c).order('id').range(i,i+999);if(q.error)throw q.error;out=out.concat(q.data);if(q.data.length<1000)return out}}
 async function hitung(){
- if(!state.account||state.account.guest)return;
- var a=await sb.from('po_masuk').select('id,tanggal,nama,qty,no_po,no_reff').order('tanggal');
- var k=await sb.from('wh_pengiriman').select('nama,qty,no_po,no_reff');
- if(a.error||k.error){console.error(a.error||k.error);return}
- var sisaKirim=k.data.filter(function(x){return n(x.no_po)}).map(function(x){return {nama:n(x.nama),po:n(x.no_po),reff:n(x.no_reff),qty:Number(x.qty)||0}});
- var grup={},hasil={};
- a.data.forEach(function(p){
-  var kirim=0,q=Number(p.qty)||0;
-  sisaKirim.forEach(function(x){
-   if(x.qty>0&&kirim<q&&x.nama===n(p.nama)&&x.po===n(p.no_po)&&(!x.reff||!n(p.no_reff)||x.reff===n(p.no_reff))){var ambil=Math.min(x.qty,q-kirim);kirim+=ambil;x.qty-=ambil}
+ if(sibuk||!state.account||state.account.guest)return;sibuk=true;
+ try{
+  var po=await semua('po_masuk','*'),krm=await semua('wh_pengiriman','id,nama,qty,no_po,no_reff'),prd=await semua('produksi','id,nama,qty');
+  var oa=await sb.from('os_awal').select('nama,qty');if(oa.error)throw oa.error;
+  var os={},tambah=function(k,v){os[k]=(os[k]||0)+(Number(v)||0)};
+  oa.data.forEach(function(r){tambah(n(r.nama),r.qty)});po.forEach(function(r){tambah(n(r.nama),r.qty)});prd.forEach(function(r){tambah(n(r.nama),-r.qty)});
+  var sisa=krm.filter(function(x){return n(x.no_po)}).map(function(x){return {nama:n(x.nama),po:n(x.no_po),reff:n(x.no_reff),qty:Number(x.qty)||0}});
+  po.sort(function(a,b){return String(a.tanggal).localeCompare(String(b.tanggal))});
+  po.forEach(function(p){var q=Number(p.qty)||0,k=0;sisa.forEach(function(x){if(x.qty>0&&k<q&&x.nama===n(p.nama)&&x.po===n(p.no_po)&&(!x.reff||!n(p.no_reff)||x.reff===n(p.no_reff))){var a=Math.min(x.qty,q-k);k+=a;x.qty-=a}});p._kirim=k});
+  var hasil={};
+  po.slice().reverse().forEach(function(p){
+   var nama=n(p.nama),rest=(Number(p.qty)||0)-p._kirim,belum=Math.max(0,os[nama]||0),kurang=rest>0?Math.min(rest,belum):0;os[nama]=belum-kurang;
+   var s=rest<=0?'Selesai':kurang>0?'Belum produksi':'Belum kirim';
+   hasil[p.id]={status:s,teks:s+(p._kirim&&rest>0?' · '+p._kirim+'/'+p.qty:'')+(p.no_po?'':' · tanpa No PO')};
   });
-  (grup[n(p.nama)]=grup[n(p.nama)]||[]).push({id:p.id,qty:q,kirim:kirim,po:p.no_po});
- });
- var agg=computeAggregates();
- Object.keys(grup).forEach(function(nama){
-  var g=agg.find(function(x){return n(x.nama)===nama}),belum=Math.max(0,g?g.os:0);
-  grup[nama].slice().reverse().forEach(function(p){
-   var sisa=p.qty-p.kirim,kurang=sisa>0?Math.min(sisa,belum):0;belum-=kurang;
-   var s=sisa<=0?['Selesai','#2F8F5B']:kurang>0?['Belum produksi','#D93A3C']:['Belum kirim','#B5651D'];
-   hasil[p.id]={teks:s[0]+(p.kirim&&sisa>0?' · terkirim '+p.kirim+'/'+p.qty:'')+(p.po?'':' · tanpa No PO'),warna:s[1]};
-  });
- });
- st=hasil;pasang();
+  window.poStatus=hasil;daftar=po.slice().reverse();pasang();tabel();
+ }catch(e){console.error(e)}finally{sibuk=false}
 }
 function pasang(){
+ document.querySelectorAll('[data-po-st]').forEach(function(c){var x=badge(window.poStatus[c.dataset.poSt]);if(c.dataset.isi!==x){c.dataset.isi=x;c.innerHTML=x}});
  document.querySelectorAll('[data-edit-poin]').forEach(function(b){
-  var row=b.closest('.record-row'),h=st[b.getAttribute('data-edit-poin')];if(!row||!h)return;
-  var el=row.querySelector('.po-status');
-  if(!el){el=document.createElement('div');el.className='po-status';el.style.cssText='display:inline-block;margin-top:4px;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700;color:#fff';(row.querySelector('.record-main')||row).appendChild(el)}
-  if(el.textContent!==h.teks){el.textContent=h.teks;el.style.background=h.warna}
+  var row=b.closest('.record-row'),s=window.poStatus[b.getAttribute('data-edit-poin')];if(!row||!s)return;
+  var el=row.querySelector('.po-status');if(!el){el=document.createElement('div');el.className='po-status';el.style.marginTop='4px';(row.querySelector('.record-main')||row).appendChild(el)}
+  var x=badge(s);if(el.dataset.isi!==x){el.dataset.isi=x;el.innerHTML=x}
  });
 }
-new MutationObserver(pasang).observe(document.body,{childList:true,subtree:true});
-setInterval(hitung,15000);setTimeout(hitung,3000);
+var card;
+function tabel(){
+ if(!card)return;
+ var cari=n(card.querySelector('#po-cari').value),f=card.querySelector('#po-filter').value;
+ var rows=daftar.filter(function(p){var s=window.poStatus[p.id];return (!f||s.status===f)&&(!cari||n(p.nama+' '+p.no_po+' '+p.no_reff).indexOf(cari)>-1)});
+ var tgl=function(d){return d?String(d).slice(0,10).split('-').reverse().join('/'):'-'};
+ card.querySelector('#po-isi').innerHTML='<table class="report-table" style="width:100%;min-width:720px"><thead><tr><th>Tanggal</th><th>Nama Customer</th><th>Ukuran</th><th class="num">Qty</th><th>No PO</th><th>No. Reff</th><th>Jadwal Kirim</th><th>Status</th></tr></thead><tbody>'+(rows.map(function(p){return '<tr><td>'+tgl(p.tanggal)+'</td><td>'+h(p.nama)+'</td><td>'+h(p.ukuran||'-')+'</td><td class="num qty">'+Number(p.qty||0).toLocaleString('id-ID')+'</td><td>'+h(p.no_po||'-')+'</td><td>'+h(p.no_reff||'-')+'</td><td>'+tgl(p.tgl_kirim)+'</td><td>'+badge(window.poStatus[p.id])+'</td></tr>'}).join('')||'<tr><td colspan="8">Tidak ada data.</td></tr>')+'</tbody></table>';
+}
+if(APP==='WH'){
+ card=document.createElement('div');card.className='card';
+ card.innerHTML='<div class="card-head"><div class="card-head-icon">&#128203;</div><div><div class="card-title">PO Masuk</div><div class="card-subtitle">Dari input WS. Hanya untuk dilihat</div></div></div><input class="field-input" id="po-cari" placeholder="Cari customer, No PO, No Reff" style="margin-bottom:8px"><select class="field-input" id="po-filter" style="margin-bottom:10px"><option value="">Semua status</option><option>Belum produksi</option><option>Belum kirim</option><option>Selesai</option></select><div id="po-isi" style="overflow-x:auto">Memuat...</div>';
+ card.oninput=tabel;
+}
+new MutationObserver(function(){
+ pasang();if(!card)return;
+ var el=document.getElementById('po-view');if(el&&card.parentNode!==el){el.appendChild(card);if(!daftar.length)hitung();else tabel()}
+}).observe(document.body,{childList:true,subtree:true});
+setInterval(hitung,20000);setTimeout(hitung,3000);
 })();
 </script>
 </body>
