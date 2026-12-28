@@ -5738,7 +5738,7 @@ setInterval(hitung,20000);setTimeout(hitung,3000);
 (function(){
 function pindah(){
  var body=document.querySelector('.tab-body');if(!body)return;
- var tombol=Array.from(body.querySelectorAll('button')).filter(function(b){return /unduh/i.test(b.textContent)&&/jpg|resume/i.test(b.textContent)&&!b.closest('.kf-unduh')});
+ var tombol=Array.from(body.querySelectorAll('button')).filter(function(b){return (b.id==='open-mutasi-live'||(/unduh/i.test(b.textContent)&&/jpg|resume/i.test(b.textContent)))&&!b.closest('.kf-unduh')});
  if(!tombol.length)return;
  var w=body.querySelector('.kf-unduh');
  if(!w){w=document.createElement('div');w.className='kf-unduh';var g=body.querySelectorAll('.stat-grid');if(g.length)g[g.length-1].after(w);else body.prepend(w)}
