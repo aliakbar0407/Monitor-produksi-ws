@@ -5670,5 +5670,46 @@ if(APP==='WH'){
 setInterval(load,20000);setTimeout(load,3000);
 })();
 </script>
+<script>
+(function(){
+var st={};
+var n=function(x){return String(x==null?'':x).trim().toLowerCase()};
+async function hitung(){
+ if(!state.account||state.account.guest)return;
+ var a=await sb.from('po_masuk').select('id,tanggal,nama,qty,no_po,no_reff').order('tanggal');
+ var k=await sb.from('wh_pengiriman').select('nama,qty,no_po,no_reff');
+ if(a.error||k.error){console.error(a.error||k.error);return}
+ var sisaKirim=k.data.filter(function(x){return n(x.no_po)}).map(function(x){return {nama:n(x.nama),po:n(x.no_po),reff:n(x.no_reff),qty:Number(x.qty)||0}});
+ var grup={},hasil={};
+ a.data.forEach(function(p){
+  var kirim=0,q=Number(p.qty)||0;
+  sisaKirim.forEach(function(x){
+   if(x.qty>0&&kirim<q&&x.nama===n(p.nama)&&x.po===n(p.no_po)&&(!x.reff||!n(p.no_reff)||x.reff===n(p.no_reff))){var ambil=Math.min(x.qty,q-kirim);kirim+=ambil;x.qty-=ambil}
+  });
+  (grup[n(p.nama)]=grup[n(p.nama)]||[]).push({id:p.id,qty:q,kirim:kirim,po:p.no_po});
+ });
+ var agg=computeAggregates();
+ Object.keys(grup).forEach(function(nama){
+  var g=agg.find(function(x){return n(x.nama)===nama}),belum=Math.max(0,g?g.os:0);
+  grup[nama].slice().reverse().forEach(function(p){
+   var sisa=p.qty-p.kirim,kurang=sisa>0?Math.min(sisa,belum):0;belum-=kurang;
+   var s=sisa<=0?['Selesai','#2F8F5B']:kurang>0?['Belum produksi','#D93A3C']:['Belum kirim','#B5651D'];
+   hasil[p.id]={teks:s[0]+(p.kirim&&sisa>0?' · terkirim '+p.kirim+'/'+p.qty:'')+(p.po?'':' · tanpa No PO'),warna:s[1]};
+  });
+ });
+ st=hasil;pasang();
+}
+function pasang(){
+ document.querySelectorAll('[data-edit-poin]').forEach(function(b){
+  var row=b.closest('.record-row'),h=st[b.getAttribute('data-edit-poin')];if(!row||!h)return;
+  var el=row.querySelector('.po-status');
+  if(!el){el=document.createElement('div');el.className='po-status';el.style.cssText='display:inline-block;margin-top:4px;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700;color:#fff';(row.querySelector('.record-main')||row).appendChild(el)}
+  if(el.textContent!==h.teks){el.textContent=h.teks;el.style.background=h.warna}
+ });
+}
+new MutationObserver(pasang).observe(document.body,{childList:true,subtree:true});
+setInterval(hitung,15000);setTimeout(hitung,3000);
+})();
+</script>
 </body>
 </html>
